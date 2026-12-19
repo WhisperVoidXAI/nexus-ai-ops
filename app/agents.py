@@ -11,6 +11,7 @@ from typing import Any, Iterator
 
 from .db import connect, schema_description
 from .llm import LLM, LLMError, parse_json
+from .metrics import ANALYST_RULES
 from .tools import TOOLS, ToolContext, call_tool
 
 LANG_RULE = "Always reply in the same language as the user (Arabic or English). Be concise and concrete."
@@ -42,10 +43,9 @@ def build_agents(db_path) -> dict[str, AgentSpec]:
         "analyst": AgentSpec(
             "analyst", "Business Analyst Agent", "وكيل تحليل البيانات",
             "You are the business analyst agent. Answer questions about sales, products, customers and tickets by "
-            "writing SQLite SELECT queries with run_sql. Dates are ISO text: use date(created_at) and "
-            "date('now','-30 days') style filters. If a query fails, read the error and fix it. Report key numbers "
-            "clearly (round money to 2 decimals) and add one short insight.\n\nSchema:\n"
-            + schema_description(db_path) + "\n" + LANG_RULE,
+            "writing SQLite SELECT queries with run_sql. Dates are ISO text. If a query fails, read the error "
+            "and fix it. Report key numbers clearly (round money to 2 decimals) and add one short insight.\n\n"
+            + ANALYST_RULES + "\n\nSchema:\n" + schema_description(db_path) + "\n" + LANG_RULE,
             ["run_sql"],
         ),
         "operations": AgentSpec(

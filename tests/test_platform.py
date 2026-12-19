@@ -190,3 +190,30 @@ def test_guardrail_catches_invented_ticket(settings):
     types = [e["type"] for e in events]
     assert "guardrail" in types and types[-2] == "answer"
     assert "#19" in events[-2]["content"]
+
+
+# ---------------------------------------------------------------- one metric definition
+
+def test_analyst_sql_matches_dashboard_kpis(settings, ctx):
+    """SQL written by the analyst's rules must give the same numbers as the dashboard."""
+    from app.agents import build_agents
+    from app.metrics import AS_OF_SQL, REVENUE_STATUS, REVENUE_STATUS_O
+    from app.reports import compute_kpis
+
+    prompt = build_agents(settings.db_path)["analyst"].system
+    assert REVENUE_STATUS in prompt and AS_OF_SQL in prompt
+
+    kpis = compute_kpis(settings.db_path)
+    ok, cats = call_tool(ctx, "run_sql", {"query": (
+        "SELECT p.category, round(sum(i.qty*i.unit_price),2) AS revenue FROM order_items i "
+        "JOIN orders o ON o.id=i.order_id JOIN products p ON p.id=i.product_id "
+        f"WHERE {REVENUE_STATUS_O} AND o.created_at >= datetime({AS_OF_SQL}, '-30 days') "
+        "GROUP BY p.category ORDER BY revenue DESC")})
+    assert ok, cats
+    assert [tuple(r) for r in cats["rows"]] == \
+        [(c["category"], c["revenue"]) for c in kpis["revenue_by_category"]]
+
+    ok, total = call_tool(ctx, "run_sql", {"query": (
+        f"SELECT round(sum(total),2) FROM orders WHERE {REVENUE_STATUS} "
+        f"AND created_at >= datetime({AS_OF_SQL}, '-30 days')")})
+    assert ok and total["rows"][0][0] == kpis["revenue"]

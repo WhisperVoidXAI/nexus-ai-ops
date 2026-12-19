@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .db import connect
+from .metrics import AS_OF_SQL, REVENUE_STATUS, REVENUE_STATUS_O
 from .llm import LLM
 
 REPORT_PROMPT = """You are the reporting agent of Nova Electronics. Write a short executive report in {lang}
@@ -22,27 +23,27 @@ def compute_kpis(db_path: Path, days: int = 30) -> dict[str, Any]:
         def one(sql, *args):
             return conn.execute(sql, args).fetchone()
 
-        anchor = one("SELECT max(created_at) AS m FROM orders")["m"] or "now"
+        anchor = one(f"SELECT {AS_OF_SQL} AS m")["m"] or "now"
         cur = one(
-            "SELECT count(*) n, coalesce(sum(total),0) rev FROM orders WHERE status NOT IN ('cancelled','returned') "
+            f"SELECT count(*) n, coalesce(sum(total),0) rev FROM orders WHERE {REVENUE_STATUS} "
             "AND created_at >= datetime(?, ?)", anchor, window)
         prev = one(
-            "SELECT coalesce(sum(total),0) rev FROM orders WHERE status NOT IN ('cancelled','returned') "
+            f"SELECT coalesce(sum(total),0) rev FROM orders WHERE {REVENUE_STATUS} "
             "AND created_at >= datetime(?, ?) AND created_at < datetime(?, ?)",
             anchor, f"-{2 * int(days)} days", anchor, window)
         by_day = conn.execute(
             "SELECT date(created_at) d, round(sum(total),2) rev, count(*) n FROM orders "
-            "WHERE status NOT IN ('cancelled','returned') AND created_at >= datetime(?, ?) GROUP BY d ORDER BY d",
+            f"WHERE {REVENUE_STATUS} AND created_at >= datetime(?, ?) GROUP BY d ORDER BY d",
             (anchor, window)).fetchall()
         top = conn.execute(
             "SELECT p.name, sum(i.qty) units, round(sum(i.qty*i.unit_price),2) revenue FROM order_items i "
             "JOIN orders o ON o.id=i.order_id JOIN products p ON p.id=i.product_id "
-            "WHERE o.status NOT IN ('cancelled','returned') AND o.created_at >= datetime(?, ?) "
+            f"WHERE {REVENUE_STATUS_O} AND o.created_at >= datetime(?, ?) "
             "GROUP BY p.id ORDER BY revenue DESC LIMIT 5", (anchor, window)).fetchall()
         cats = conn.execute(
             "SELECT p.category, round(sum(i.qty*i.unit_price),2) revenue FROM order_items i "
             "JOIN orders o ON o.id=i.order_id JOIN products p ON p.id=i.product_id "
-            "WHERE o.status NOT IN ('cancelled','returned') AND o.created_at >= datetime(?, ?) "
+            f"WHERE {REVENUE_STATUS_O} AND o.created_at >= datetime(?, ?) "
             "GROUP BY p.category ORDER BY revenue DESC", (anchor, window)).fetchall()
         tickets = conn.execute(
             "SELECT priority, count(*) n FROM tickets WHERE status='open' GROUP BY priority").fetchall()
