@@ -50,8 +50,15 @@ def extract_text(filename: str, data: bytes) -> str:
     if suffix == ".pdf":
         from pypdf import PdfReader
 
-        reader = PdfReader(io.BytesIO(data))
-        text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        try:
+            reader = PdfReader(io.BytesIO(data))
+            if reader.is_encrypted:
+                raise ExtractionError("The PDF is password-protected; upload an unlocked copy")
+            text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        except ExtractionError:
+            raise
+        except Exception as exc:  # pypdf raises many types for damaged files
+            raise ExtractionError(f"Could not read the PDF (damaged or not a PDF): {type(exc).__name__}") from exc
     elif suffix in (".txt", ".md", ".csv"):
         text = data.decode("utf-8", errors="replace")
     else:

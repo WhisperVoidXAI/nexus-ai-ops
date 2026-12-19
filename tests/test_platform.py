@@ -217,3 +217,56 @@ def test_analyst_sql_matches_dashboard_kpis(settings, ctx):
         f"SELECT round(sum(total),2) FROM orders WHERE {REVENUE_STATUS} "
         f"AND created_at >= datetime({AS_OF_SQL}, '-30 days')")})
     assert ok and total["rows"][0][0] == kpis["revenue"]
+
+
+@pytest.mark.parametrize("name,data", [
+    ("bad.pdf", b"not a pdf at all"),
+    ("truncated.pdf", b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog"),
+    ("empty.txt", b""),
+    ("photo.png", b"\x89PNG\r\n"),
+])
+def test_bad_uploads_return_422_not_500(settings, name, data):
+    llm = ScriptedLLM([])
+    client = TestClient(create_app(settings, llm))
+    res = client.post("/api/documents", files={"file": (name, data)})
+    assert res.status_code == 422, res.text
+    assert res.json()["detail"]
+
+
+def test_router_sees_previous_agent_on_follow_up(settings):
+    replies = [
+        LLMReply(content='{"agent": "support", "reason": "late order"}'),
+        LLMReply(content="Your order is late."),
+        LLMReply(content='{"agent": "support", "reason": "follow-up on the same order"}'),
+        LLMReply(content="Here it is."),
+    ]
+    client, llm = _client(settings, replies)
+    first = _events(client.post("/api/chat", json={"message": "where is order 386?"}))
+    sid = first[0]["session_id"]
+    _events(client.post("/api/chat", json={"message": "and the ticket number?", "session_id": sid}))
+    router_input = llm.calls[2][-1]["content"]
+    assert "Previous turn handled by: support" in router_input and "and the ticket number?" in router_input
+
+
+def test_step_limit_forces_a_final_answer(settings):
+    loop = [LLMReply(tool_calls=[ToolCall(f"c{i}", "get_order", {"order_id": 1})]) for i in range(5)]
+    replies = [LLMReply(content='{"agent": "support", "reason": "order"}'), *loop,
+               LLMReply(content="الطلب 1 قيد الشحن.")]
+    client, llm = _client(settings, replies)   # settings.max_agent_steps == 5
+    events = _events(client.post("/api/chat", json={"message": "order 1?"}))
+    answer = next(e for e in events if e["type"] == "answer")
+    assert answer["content"] == "الطلب 1 قيد الشحن."
+    assert "tool budget" in llm.calls[-1][-1]["content"]
+
+
+def test_rate_limit_error_is_readable():
+    from app.agents import describe_llm_error
+    msg = describe_llm_error(Exception("RateLimitError: Error code: 429"))
+    assert "429" in msg and "دقيقة" in msg
+
+
+def test_customer_orders_include_items(ctx):
+    with connect(ctx.db_path) as conn:
+        email = conn.execute("SELECT c.email FROM customers c JOIN orders o ON o.customer_id=c.id LIMIT 1").fetchone()[0]
+    ok, res = call_tool(ctx, "list_customer_orders", {"email": email})
+    assert ok and res["orders"] and all(o["items"] for o in res["orders"])

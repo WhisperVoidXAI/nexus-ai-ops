@@ -259,13 +259,21 @@ async function loadInvoices() {
 }
 
 async function upload(file) {
-  const title = $("#drop .drop-title");
+  const title = $("#drop .drop-title"), note = $("#drop-note");
   title.textContent = "جارٍ الاستخراج والتحقق…";
+  note.hidden = true;
   const fd = new FormData(); fd.append("file", file);
   try {
     const res = await fetch("/api/documents", { method: "POST", body: fd });
-    if (!res.ok) throw new Error((await res.json()).detail);
-  } catch (e) { alert(e.message); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || res.statusText);
+    note.className = "drop-note " + (data.warnings?.length ? "bad" : "good");
+    note.textContent = data.warnings?.length ? `استُخرجت الفاتورة مع ${data.warnings.length} تنبيه` : "استُخرجت الفاتورة والحسابات متطابقة";
+  } catch (e) {
+    note.className = "drop-note bad";
+    note.textContent = "تعذّر رفع الملف: " + e.message;
+  }
+  note.hidden = false;
   title.textContent = "ارفع فاتورة مورد";
   $("#file").value = "";
   loadInvoices(); loadKpis();

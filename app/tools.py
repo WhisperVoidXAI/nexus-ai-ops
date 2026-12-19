@@ -67,7 +67,10 @@ def list_customer_orders(ctx: ToolContext, email: str) -> dict:
         if not cust:
             raise ToolError(f"No customer with email {email}")
         orders = conn.execute(
-            "SELECT id, status, created_at, total FROM orders WHERE customer_id = ? ORDER BY created_at DESC LIMIT 10",
+            "SELECT o.id, o.status, o.created_at, o.total, "
+            "group_concat(p.name || ' x' || i.qty, '; ') AS items FROM orders o "
+            "LEFT JOIN order_items i ON i.order_id = o.id LEFT JOIN products p ON p.id = i.product_id "
+            "WHERE o.customer_id = ? GROUP BY o.id ORDER BY o.created_at DESC LIMIT 10",
             (cust["id"],),
         ).fetchall()
     return {"customer": dict(cust), "orders": [dict(o) for o in orders]}
@@ -139,7 +142,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
          search_knowledge),
     Tool("get_order", "Get an order by its numeric id, with status, customer and items.",
          _obj({"order_id": {"type": "integer"}}, ["order_id"]), get_order),
-    Tool("list_customer_orders", "List the latest orders of a customer by email.",
+    Tool("list_customer_orders", "List the latest orders of a customer by email, with the items in each order.",
          _obj({"email": {"type": "string"}}, ["email"]), list_customer_orders),
     Tool("create_ticket",
          "Open a support ticket for a human team when the issue needs action (refund delay, wrong item, warranty "

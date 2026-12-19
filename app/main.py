@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from .agents import Orchestrator
@@ -77,7 +78,8 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "File too large (max 5 MB)")
         try:
-            return process_document(model, settings.db_path, file.filename or "document", data)
+            # LLM extraction blocks for seconds: keep it off the event loop so chat streams stay live
+            return await run_in_threadpool(process_document, model, settings.db_path, file.filename or "document", data)
         except ExtractionError as exc:
             raise HTTPException(422, str(exc))
         except LLMError as exc:

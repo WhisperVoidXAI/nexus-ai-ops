@@ -266,6 +266,9 @@ h1, h2, h3, p { margin: 0; }
 }
 .drop:hover, .drop.over { background: var(--vermilion-tint); border-color: var(--vermilion); }
 .drop-title { font-size: 15px; font-weight: 700; }
+.drop-note { margin-top: 4px; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.drop-note.bad { color: var(--vermilion-ink); }
+.drop-note.good { color: var(--olive-ink); }
 
 .prose { font-size: 14px; line-height: 24px; max-width: 70ch; }
 .prose h2, .prose h3, .prose h4 { font-size: 15px; line-height: 22px; margin: 16px 0 4px; padding-top: 12px; border-top: 1px solid var(--rule-soft); }

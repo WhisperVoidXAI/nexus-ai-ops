@@ -53,7 +53,7 @@ and a vertical timeline that shows each agent's steps as they happen. Plain CSS 
 - **Arabic-aware retrieval**: BM25 with Arabic normalization (hamza, taa marbuta, tashkeel) and light stemming.
 - **Anti-hallucination guardrail**: if an agent claims a ticket number it never created, the run is stopped and the agent must create the ticket or correct its answer.
 - **Observability**: every run is stored with its full step trace and latency (`/api/runs`).
-- **Tested offline**: 20 tests run the full agent stack against a scripted LLM, no API key needed, including one that checks the analyst agent and the dashboard compute revenue the same way.
+- **Tested offline**: 28 tests run the full agent stack against a scripted LLM, no API key needed, including one that checks the analyst agent and the dashboard compute revenue the same way.
 
 ## Run
 

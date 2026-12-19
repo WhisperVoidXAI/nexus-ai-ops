@@ -62,7 +62,13 @@ ROUTER_PROMPT = """You route messages for an AI operations platform. Agents:
 - support: customer questions, orders, returns, refunds, shipping, warranty, complaints.
 - analyst: business questions about sales, revenue, products, customers, trends, numbers.
 - operations: supplier invoices, documents, the internal ticket queue, operational follow-up.
+A short follow-up about the matter of the previous turn (its ticket, order, numbers) goes to the agent that
+handled that turn, unless the topic clearly changed.
 Reply with JSON only: {"agent": "<support|analyst|operations>", "reason": "<one short sentence>"}"""
+
+STEP_LIMIT_PROMPT = ("SYSTEM CHECK: the tool budget for this request is used up. Do not call tools. Write the final "
+                     "answer now from what the tools already returned, in the user's language. Mention any ticket "
+                     "you created by its id, and say plainly what is still unresolved.")
 
 _KEYWORDS = {
     "analyst": r"revenue|sales|profit|top|trend|how many|average|مبيعات|ايراد|إيراد|أرباح|ارباح|أكثر|اكثر|متوسط|كم عدد",
@@ -89,6 +95,19 @@ def claimed_ticket_ids(text: str) -> set[int]:
     return {int(n) for n in _TICKET_ID.findall(text or "")}
 
 
+def describe_llm_error(exc: Exception) -> str:
+    """Turn provider failures into a message an operator can act on."""
+    text = str(exc)
+    if "429" in text or "RateLimit" in text:
+        return ("مزوّد النموذج أوقف الطلبات مؤقتاً لأن حد الطلبات في الدقيقة امتلأ (429). أعد المحاولة بعد دقيقة. "
+                "Model provider rate limit reached (429); retry in a minute.")
+    if "401" in text or "403" in text or "Authentication" in text or "PermissionDenied" in text:
+        return "مفتاح النموذج مرفوض. تحقّق من LLM_API_KEY في ملف .env. The model API key was rejected."
+    if "Timeout" in text or "timed out" in text:
+        return "انتهت مهلة الاتصال بالنموذج. أعد المحاولة. The model request timed out; retry."
+    return f"تعذّر الاتصال بالنموذج. LLM error: {text[:200]}"
+
+
 def _now_ms(start: float) -> int:
     return int((time.perf_counter() - start) * 1000)
 
@@ -100,14 +119,21 @@ class Orchestrator:
     max_steps: int = 8
     history_window: int = 10
     sessions: dict[str, list[dict[str, str]]] = field(default_factory=dict)
+    last_agent: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self):
         self.agents = build_agents(self.ctx.db_path)
 
-    def route(self, message: str) -> tuple[str, str]:
+    def route(self, message: str, history: list[dict[str, str]] | None = None,
+              previous: str | None = None) -> tuple[str, str]:
+        content = message
+        if previous and history:
+            recent = "\n".join(f"{m['role']}: {m['content'][:300]}" for m in history[-4:])
+            content = (f"Previous turn handled by: {previous}\nRecent conversation:\n{recent}\n\n"
+                       f"New message: {message}")
         try:
             reply = self.llm.chat([{"role": "system", "content": ROUTER_PROMPT},
-                                   {"role": "user", "content": message}])
+                                   {"role": "user", "content": content}])
             data = parse_json(reply.content)
             agent = str(data.get("agent", "")).strip().lower()
             if agent in self.agents:
@@ -128,15 +154,16 @@ class Orchestrator:
         history = self.sessions.setdefault(session_id, [])
         agent_name, answer = "router", None
         try:
-            agent_name, reason = self.route(message)
+            agent_name, reason = self.route(message, history, self.last_agent.get(session_id))
             spec = self.agents[agent_name]
             yield emit({"type": "route", "agent": agent_name, "title": spec.title, "title_ar": spec.title_ar,
                         "reason": reason})
             answer = yield from self._run(spec, history, message, emit)
         except LLMError as exc:
             answer = None
-            yield emit({"type": "error", "message": f"LLM error: {exc}"})
+            yield emit({"type": "error", "message": describe_llm_error(exc)})
         if answer:
+            self.last_agent[session_id] = agent_name
             history.extend([{"role": "user", "content": message}, {"role": "assistant", "content": answer}])
             del history[: max(0, len(history) - self.history_window)]
         latency = _now_ms(start)
@@ -185,6 +212,12 @@ class Orchestrator:
                 yield emit({"type": "tool_result", "agent": spec.name, "tool": tc.name, "ok": ok,
                             "preview": payload[:400]})
                 messages.append({"role": "tool", "tool_call_id": tc.id, "content": payload[:8000]})
-        answer = "I could not finish this request within the step limit. A human will follow up."
+        messages.append({"role": "user", "content": STEP_LIMIT_PROMPT})
+        answer = (self.llm.chat(messages).content or "").strip()
+        if not answer:
+            answer = ("لم أتمكن من إكمال الطلب ضمن حد الخطوات، وسيتابع معك أحد الموظفين. "
+                      "I could not finish this request within the step limit; a human will follow up.")
+            if tickets_created:
+                answer += f" Ticket(s): {', '.join(f'#{t}' for t in sorted(tickets_created))}"
         yield emit({"type": "answer", "agent": spec.name, "content": answer})
         return answer
