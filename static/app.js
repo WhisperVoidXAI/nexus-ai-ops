@@ -1,22 +1,31 @@
 "use strict";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const money = (n) => "$" + Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
-const TOOL_AR = {
-  search_knowledge: "بحث في قاعدة المعرفة", get_order: "جلب بيانات الطلب", list_customer_orders: "طلبات العميل",
-  create_ticket: "فتح تذكرة دعم", run_sql: "استعلام SQL", list_recent_invoices: "قراءة الفواتير", list_open_tickets: "قراءة التذاكر",
+const num = (n, d = 0) => Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const kfmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : num(n));
+const clock = () => new Date().toLocaleTimeString("en-GB", { hour12: false });
+
+const AGENTS = {
+  support: { ar: "وكيل خدمة العملاء", code: "SUPPORT-01" },
+  analyst: { ar: "وكيل تحليل البيانات", code: "ANALYST-02" },
+  operations: { ar: "وكيل العمليات", code: "OPS-03" },
 };
+const TOOL_AR = {
+  search_knowledge: "بحث في السياسات", get_order: "جلب الطلب", list_customer_orders: "طلبات العميل",
+  create_ticket: "فتح تذكرة", run_sql: "استعلام SQL", list_recent_invoices: "قراءة الفواتير", list_open_tickets: "قراءة التذاكر",
+};
+const PRIO = { urgent: "عاجل", high: "مرتفع", medium: "متوسط", low: "منخفض" };
 const SUGGESTIONS = [
-  "طلبي رقم 386 لم يصل بعد، ما وضعه؟",
-  "استلمت سماعة خاطئة في آخر طلب، بريدي layla.saleh38@example.com",
-  "ما أكثر 3 فئات تحقيقاً للإيرادات آخر 30 يوماً؟",
-  "قارن مبيعات هذا الشهر بالشهر السابق",
-  "هل الشاشة مشمولة بالضمان إذا فيها بكسلات ميتة؟",
-  "ما أهم التذاكر والفواتير التي تحتاج متابعة اليوم؟",
+  ["طلب متأخر", "طلبي رقم 386 لم يصل بعد، ما وضعه؟"],
+  ["منتج خاطئ", "استلمت سماعة خاطئة في آخر طلب، بريدي layla.saleh38@example.com"],
+  ["أعلى الفئات", "ما أكثر 3 فئات تحقيقاً للإيرادات آخر 30 يوماً؟"],
+  ["مقارنة شهرية", "قارن مبيعات هذا الشهر بالشهر السابق"],
+  ["سؤال ضمان", "هل الشاشة مشمولة بالضمان إذا فيها بكسلات ميتة؟"],
+  ["أولويات اليوم", "ما أهم التذاكر والفواتير التي تحتاج متابعة اليوم؟"],
 ];
 let sessionId = null;
 
-// ------------------------------------------------------------ markdown (small, safe)
+// ------------------------------------------------------------ small safe markdown
 function md(text) {
   const lines = esc(text).split("\n");
   let html = "", list = null;
@@ -27,95 +36,161 @@ function md(text) {
     if ((m = line.match(/^(#{1,4})\s+(.*)/))) { close(); html += `<h${m[1].length + 1}>${inline(m[2])}</h${m[1].length + 1}>`; }
     else if ((m = line.match(/^\s*[-*•]\s+(.*)/))) { if (list !== "ul") { close(); html += "<ul>"; list = "ul"; } html += `<li>${inline(m[1])}</li>`; }
     else if ((m = line.match(/^\s*\d+[.)]\s+(.*)/))) { if (list !== "ol") { close(); html += "<ol>"; list = "ol"; } html += `<li>${inline(m[1])}</li>`; }
-    else if (line.trim() === "") { close(); }
+    else if (line.trim() === "") close();
     else { close(); html += `<p>${inline(line)}</p>`; }
   }
   close();
   return html;
 }
 
-// ------------------------------------------------------------ status + KPIs
-async function loadStatus() {
-  const h = await fetch("/api/health").then((r) => r.json());
-  const el = $("#status");
-  el.className = "status " + (h.llm ? "on" : "off");
-  el.textContent = h.llm ? `متصل بالنموذج: ${h.model}` : "لا يوجد مفتاح LLM — أضفه في .env";
+// ------------------------------------------------------------ masthead
+const localStamp = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} · ${d.toTimeString().slice(0, 5)}`;
+function setDate() {
+  const now = new Date();
+  $("#date-ar").textContent = new Intl.DateTimeFormat("ar-EG-u-ca-gregory", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now);
+  $("#date-iso").textContent = localStamp();
 }
 
+async function loadStatus() {
+  const h = await fetch("/api/health").then((r) => r.json());
+  $("#status").className = "pill " + (h.llm ? "on" : "off");
+  $("#status-text").textContent = h.llm ? "النموذج متصل · 3 وكلاء" : "لا يوجد مفتاح LLM في .env";
+  $("#status-latency").textContent = h.model || "—";
+}
+
+// ------------------------------------------------------------ KPIs + analytics
 async function loadKpis() {
   const k = await fetch("/api/kpis").then((r) => r.json());
   const open = Object.values(k.open_tickets).reduce((a, b) => a + b, 0);
+  const urgent = k.open_tickets.urgent || 0;
   const g = k.revenue_growth_pct;
-  const cards = [
-    ["الإيرادات (30 يوماً)", money(k.revenue), g == null ? "" : `<div class="delta ${g >= 0 ? "up" : "down"}">${g >= 0 ? "▲" : "▼"} ${Math.abs(g)}% vs prev</div>`],
-    ["الطلبات", k.orders, ""],
-    ["متوسط قيمة الطلب", money(k.avg_order_value), ""],
-    ["نسبة الإرجاع", k.return_rate_pct + "%", ""],
-    ["تذاكر مفتوحة", open, k.open_tickets.urgent ? `<div class="delta down">${k.open_tickets.urgent} urgent</div>` : ""],
-    ["فواتير بها تحذيرات", `${k.invoices.flagged}/${k.invoices.total}`, ""],
-  ];
-  $("#kpis").innerHTML = cards.map(([l, v, d]) => `<div class="kpi"><div class="label">${l}</div><div class="value">${v}</div>${d}</div>`).join("");
+
+  const cell = (label, tag, value, unit, alert) => `<div class="kpi">
+      <div class="kpi-top"><span class="kpi-label">${label}</span>${tag || ""}</div>
+      <div class="kpi-val${alert ? " alert" : ""}"><b>${value}</b><small>${unit}</small></div></div>`;
+  $("#kpis").innerHTML = [
+    cell("إيرادات ٣٠ يوماً", g == null ? "" : `<span class="tag ${g >= 0 ? "up" : "down"}" dir="ltr">${g >= 0 ? "+" : ""}${g}%</span>`, num(k.revenue), "USD"),
+    cell("الطلبات", "", num(k.orders), "ORD"),
+    cell("متوسط قيمة الطلب", "", num(k.avg_order_value, 2), "USD"),
+    cell("معدل المرتجعات", "", k.return_rate_pct + "%", "30D"),
+    cell("التذاكر المفتوحة", urgent ? `<span class="tag hot"><span dir="ltr">${urgent}</span> عاجلة</span>` : "", num(open), urgent ? `${urgent} URGENT` : "OPEN"),
+    cell("فواتير بتنبيهات", k.invoices.flagged ? `<span class="tag hot">مراجعة</span>` : `<span class="tag up">سليمة</span>`,
+      String(k.invoices.flagged).padStart(2, "0"), `/ ${k.invoices.total} FLAGGED`, k.invoices.flagged > 0),
+  ].join("");
+  $("#count-tickets").textContent = open ? `(${open})` : "";
+  $("#count-invoices").textContent = k.invoices.flagged ? `(${k.invoices.flagged})` : "";
+
   drawRevenue(k.revenue_by_day);
-  const maxC = Math.max(...k.revenue_by_category.map((c) => c.revenue), 1);
-  $("#chart-cats").innerHTML = k.revenue_by_category.map((c) =>
-    `<div class="bar-row"><span>${esc(c.category)}</span><div class="bar" style="width:${(100 * c.revenue / maxC).toFixed(1)}%"></div><span class="num">${money(c.revenue)}</span></div>`).join("");
-  $("#top-products").innerHTML = k.top_products.map((p, i) =>
-    `<div class="list-item"><div class="row"><span>${i + 1}. ${esc(p.name)}</span><span class="muted">${p.units} وحدة · <bdi>${money(p.revenue)}</bdi></span></div></div>`).join("");
-  $("#low-stock").innerHTML = k.low_stock.length ? k.low_stock.map((p) =>
-    `<div class="list-item"><div class="row"><span>${esc(p.name)}</span><span class="prio ${p.stock === 0 ? "urgent" : "high"}">${p.stock} left</span></div></div>`).join("") : `<div class="empty">لا يوجد</div>`;
+
+  const total = k.revenue_by_category.reduce((a, c) => a + c.revenue, 0) || 1;
+  const fills = ["var(--ink)", "var(--olive)", "var(--slate)", "var(--ink-muted)", "var(--ink-subtle)", "var(--rule-soft)"];
+  $("#chart-cats").innerHTML = k.revenue_by_category.map((c, i) => {
+    const pct = (100 * c.revenue) / total;
+    return `<div><div class="bar-top"><span>${esc(c.category)}</span><span class="mono" dir="ltr">${pct.toFixed(0)}% · ${kfmt(c.revenue)}</span></div>
+      <div class="track"><div class="fill" style="width:${pct.toFixed(1)}%;background:${fills[i % fills.length]}"></div></div></div>`;
+  }).join("") || `<div class="empty">لا توجد بيانات</div>`;
+
+  $("#top-products").innerHTML = k.top_products.map((p, i) => `<li>
+      <div class="rank-l"><span class="rank-n" dir="ltr">${String(i + 1).padStart(2, "0")}</span>
+        <div><p class="rank-name">${esc(p.name)}</p><span class="rank-sub" dir="ltr">${num(p.units)} UNITS</span></div></div>
+      <span class="rank-v" dir="ltr">${num(p.revenue)} USD</span></li>`).join("") || `<li class="empty">لا توجد بيانات</li>`;
+
+  $("#low-stock").innerHTML = k.low_stock.length ? k.low_stock.map((p) => `<li>
+      <span>${esc(p.name)}</span><span class="badge ${p.stock === 0 ? "urgent" : "high"}"><span class="mono">${p.stock}</span> متبقٍ</span></li>`).join("")
+    : `<li class="empty">كل المنتجات فوق حد الطلب</li>`;
 }
 
 function drawRevenue(days) {
   if (!days.length) { $("#chart-revenue").innerHTML = `<div class="empty">لا توجد بيانات</div>`; return; }
-  const W = 600, H = 170, P = 8;
-  const max = Math.max(...days.map((d) => d.rev)) * 1.1;
-  const x = (i) => P + (i * (W - 2 * P)) / Math.max(days.length - 1, 1);
-  const y = (v) => H - P - (v / max) * (H - 2 * P);
+  const W = 460, H = 150, L = 40, R = 8, T = 12, B = 30;
+  const max = Math.max(...days.map((d) => d.rev)) * 1.08, min = 0;
+  const x = (i) => L + (i * (W - L - R)) / Math.max(days.length - 1, 1);
+  const y = (v) => T + (1 - (v - min) / (max - min)) * (H - T - B);
   const pts = days.map((d, i) => `${x(i).toFixed(1)},${y(d.rev).toFixed(1)}`).join(" ");
-  $("#chart-revenue").innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="direction:ltr">
-    <defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#6d8cff" stop-opacity=".45"/><stop offset="1" stop-color="#6d8cff" stop-opacity="0"/></linearGradient></defs>
-    <polygon points="${x(0)},${H - P} ${pts} ${x(days.length - 1)},${H - P}" fill="url(#g)"/>
-    <polyline points="${pts}" fill="none" stroke="#6d8cff" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
-    ${days.map((d, i) => `<circle cx="${x(i)}" cy="${y(d.rev)}" r="2.5" fill="#c77dff"><title>${d.d}: ${money(d.rev)} (${d.n} orders)</title></circle>`).join("")}
+  const last = days[days.length - 1];
+  $("#rev-last").textContent = `${num(last.rev)} USD`;
+  const ticks = [max * 0.92, max * 0.5, 0].map((v) => {
+    const yy = y(v).toFixed(1);
+    return `<line x1="${L}" y1="${yy}" x2="${W}" y2="${yy}" stroke="#D5D0C5" stroke-width="1" ${v ? 'stroke-dasharray="2,3"' : ""}/>
+      <text x="0" y="${(+yy + 3).toFixed(1)}" fill="#787776" font-family="IBM Plex Mono" font-size="10">${kfmt(v)}</text>`;
+  }).join("");
+  const label = (d) => new Date(d + "T00:00").toLocaleDateString("en-US", { month: "short", day: "2-digit" }).toUpperCase();
+  const mid = Math.floor(days.length / 2);
+  $("#chart-revenue").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="الإيرادات اليومية" style="direction:ltr">
+    ${ticks}
+    <polyline fill="none" stroke="#141414" stroke-width="1.5" stroke-linejoin="round" points="${pts}"/>
+    ${days.map((d, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(d.rev).toFixed(1)}" r="6" fill="transparent"><title>${d.d}: ${num(d.rev)} USD · ${d.n} orders</title></circle>`).join("")}
+    <circle cx="${x(days.length - 1).toFixed(1)}" cy="${y(last.rev).toFixed(1)}" r="4.5" fill="#E5482D" stroke="#F4F1EA" stroke-width="1.5"/>
+    <text x="${L}" y="${H - 8}" fill="#787776" font-family="IBM Plex Mono" font-size="10">${label(days[0].d)}</text>
+    <text x="${x(mid).toFixed(1)}" y="${H - 8}" fill="#787776" font-family="IBM Plex Mono" font-size="10" text-anchor="middle">${label(days[mid].d)}</text>
+    <text x="${W}" y="${H - 8}" fill="#E5482D" font-family="IBM Plex Mono" font-size="10" font-weight="600" text-anchor="end">${label(last.d)}</text>
   </svg>`;
 }
 
-// ------------------------------------------------------------ chat with live trace
-function addUser(text) {
+// ------------------------------------------------------------ agents room (live SSE trace)
+function addPrompt(text) {
+  $("#intro")?.remove();
   const el = document.createElement("div");
-  el.className = "msg user"; el.textContent = text;
-  $("#messages").append(el);
+  el.className = "prompt";
+  el.innerHTML = `<div class="meta-row"><span class="who">مدير العمليات</span><span class="mono" dir="ltr">${clock()}</span></div><p></p>`;
+  el.querySelector("p").textContent = text;
+  $("#stream").append(el);
 }
 
-function addBot() {
-  const wrap = document.createElement("div");
-  wrap.className = "msg bot";
-  wrap.innerHTML = `<div class="trace"></div><div class="answer thinking">يعمل الوكلاء</div>`;
-  $("#messages").append(wrap);
-  return wrap;
+function addReply() {
+  const el = document.createElement("article");
+  el.className = "reply";
+  el.innerHTML = `<div class="meta-row">
+      <div class="agent-id"><i class="sq"></i><span class="name">الموجّه يقرأ الطلب…</span><span class="code-tag" dir="ltr">ROUTER</span></div>
+      <span class="mono stamp" dir="ltr">${clock()}</span></div>
+    <div class="timeline"></div>
+    <div class="answer thinking">يعمل الوكلاء</div>`;
+  $("#stream").append(el);
+  return el;
 }
 
-function stepHtml(ev) {
-  const t = `<span class="t">${(ev.t_ms / 1000).toFixed(1)}s</span>`;
+function setAgent(reply, agent) {
+  const a = AGENTS[agent] || { ar: agent, code: agent.toUpperCase() };
+  reply.dataset.agent = agent;
+  reply.querySelector(".agent-id .sq").className = "sq " + agent;
+  reply.querySelector(".agent-id .name").textContent = a.ar;
+  const tag = reply.querySelector(".agent-id .code-tag");
+  tag.className = "code-tag " + agent; tag.textContent = a.code;
+}
+
+function callText(tool, args) {
+  const parts = Object.entries(args || {}).map(([k, v]) => {
+    let s = typeof v === "string" ? JSON.stringify(v) : JSON.stringify(v);
+    if (s.length > 90) s = s.slice(0, 87) + "…\"";
+    return `${k}=${s}`;
+  });
+  return `${tool}(${parts.join(", ")})`;
+}
+
+function stepFor(ev) {
+  const t = `<span class="t" dir="ltr">${(ev.t_ms / 1000).toFixed(1)}s</span>`;
   if (ev.type === "route")
-    return [`route`, `<span class="dot"></span><div>الموجّه حوّل الطلب إلى <b>${esc(ev.title_ar)}</b><div class="muted">${esc(ev.reason)}</div></div>${t}`];
+    return ["", `<span class="k">الموجّه اختار:</span><span class="v">${esc(ev.title_ar)}</span>${t}<span class="why" dir="auto">${esc(ev.reason)}</span>`];
   if (ev.type === "tool_call")
-    return [ev.agent, `<span class="dot"></span><div style="flex:1">🔧 ${esc(TOOL_AR[ev.tool] || ev.tool)}<code>${esc(JSON.stringify(ev.args, null, 1))}</code></div>${t}`];
+    return [ev.agent, `<span class="k">${esc(TOOL_AR[ev.tool] || "أداة")}:</span><code class="call">${esc(callText(ev.tool, ev.args))}</code>${t}`];
   if (ev.type === "tool_result")
-    return [ev.agent + (ev.ok ? "" : " fail"), `<span class="dot"></span><div style="flex:1">${ev.ok ? "✓ النتيجة" : "✗ خطأ — الوكيل سيصحح"}<code>${esc(ev.preview)}</code></div>${t}`];
+    return [ev.ok ? ev.agent : "fail", `<span class="k">${ev.ok ? "النتيجة:" : "خطأ في الأداة، الوكيل يصحّح:"}</span>${t}<span class="result">${esc(ev.preview)}</span>`];
   if (ev.type === "guardrail")
-    return ["fail", `<span class="dot"></span><div>🛡 حارس الجودة: ${esc(ev.message)}</div>${t}`];
-  if (ev.type === "error") return ["fail", `<span class="dot"></span><div>${esc(ev.message)}</div>${t}`];
+    return ["fail", `<div class="guard"><span class="g-head">حارس الجودة · <span class="mono" dir="ltr">GUARDRAIL</span></span><p>${esc(ev.message)}</p></div>`];
+  if (ev.type === "error")
+    return ["fail", `<span class="k err">خطأ:</span><span>${esc(ev.message)}</span>${t}`];
   return null;
 }
 
 async function send(text) {
-  if (!text.trim()) return;
+  text = text.trim();
+  if (!text) return;
   $("#send").disabled = true;
-  addUser(text);
-  const bot = addBot();
-  const trace = bot.querySelector(".trace"), answer = bot.querySelector(".answer");
-  const scroll = () => { $("#messages").scrollTop = $("#messages").scrollHeight; };
+  addPrompt(text);
+  const reply = addReply();
+  const line = reply.querySelector(".timeline"), answer = reply.querySelector(".answer");
+  const stream = $("#stream");
+  const scroll = () => { stream.scrollTop = stream.scrollHeight; };
   scroll();
   try {
     const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: text, session_id: sessionId }) });
@@ -132,26 +207,26 @@ async function send(text) {
         if (!chunk.startsWith("data: ")) continue;
         const ev = JSON.parse(chunk.slice(6));
         if (ev.type === "session") sessionId = ev.session_id;
-        else if (ev.type === "answer") {
+        else if (ev.type === "answer") { answer.classList.remove("thinking"); answer.innerHTML = md(ev.content); }
+        else if (ev.type === "done") {
           answer.classList.remove("thinking");
-          answer.innerHTML = `<span class="agent-tag ${ev.agent}">● ${esc(bot.dataset.agent || "")}</span>${md(ev.content)}`;
-        } else if (ev.type === "done") {
-          answer.classList.remove("thinking");
-          if (answer.textContent === "يعمل الوكلاء") answer.textContent = "تعذر إكمال الطلب.";
+          if (answer.textContent === "يعمل الوكلاء") answer.innerHTML = `<span class="err">تعذّر إكمال الطلب.</span>`;
+          reply.querySelector(".stamp").textContent = `${clock()} · ${(ev.latency_ms / 1000).toFixed(1)}s`;
           loadKpis(); loadTickets();
         } else {
-          if (ev.type === "route") bot.dataset.agent = ev.title_ar;
-          const s = stepHtml(ev);
-          if (s) { const d = document.createElement("div"); d.className = "step " + s[0]; d.innerHTML = s[1]; trace.append(d); }
+          if (ev.type === "route") setAgent(reply, ev.agent);
+          const s = stepFor(ev);
+          if (s) { const d = document.createElement("div"); d.className = "step " + s[0]; d.innerHTML = s[1]; line.append(d); }
         }
         scroll();
       }
     }
   } catch (e) {
     answer.classList.remove("thinking");
-    answer.innerHTML = `<span class="warn">${esc(e.message)}</span>`;
+    answer.innerHTML = `<span class="err">${esc(e.message)}</span>`;
   } finally {
     $("#send").disabled = false;
+    $("#input").focus();
     scroll();
   }
 }
@@ -159,31 +234,40 @@ async function send(text) {
 // ------------------------------------------------------------ tickets / invoices / report
 async function loadTickets() {
   const t = await fetch("/api/tickets").then((r) => r.json());
-  $("#tickets").innerHTML = t.length ? t.map((x) => `<div class="list-item">
-      <div class="row"><b>#${x.id} ${esc(x.subject)}</b><span class="prio ${x.priority}">${x.priority}</span></div>
-      <div class="muted" style="margin:4px 0">${esc(x.body)}</div>
-      <div class="row"><span class="muted">${esc(x.customer_email || "")} · ${esc(x.created_by)} · ${esc(x.created_at)}</span>
-      <button class="small-btn" data-resolve="${x.id}">إغلاق</button></div></div>`).join("") : `<div class="empty">لا توجد تذاكر مفتوحة</div>`;
+  const urgent = t.filter((x) => x.priority === "urgent").length;
+  $("#tickets-sum").textContent = `${urgent} URGENT / ${t.length} OPEN`;
+  $("#tickets").innerHTML = t.length ? t.map((x) => `<tr>
+      <td class="id" dir="ltr">#${x.id}</td>
+      <td><div class="subj" dir="auto">${esc(x.subject)}</div><div class="body" dir="auto">${esc(x.body)}</div>
+        <div class="foot">${esc(x.customer_email || "—")} · ${esc(x.created_by)} · ${esc(x.created_at)}</div></td>
+      <td class="end"><div class="state"><span class="badge ${esc(x.priority)}">${PRIO[x.priority] || esc(x.priority)}</span>
+        <button class="btn-line" data-resolve="${x.id}">إغلاق</button></div></td></tr>`).join("")
+    : `<tr><td colspan="3" class="empty">لا توجد تذاكر مفتوحة</td></tr>`;
 }
 
 async function loadInvoices() {
   const inv = await fetch("/api/invoices").then((r) => r.json());
-  $("#invoices").innerHTML = inv.length ? inv.map((x) => `<div class="list-item">
-      <div class="row"><b>${esc(x.vendor || "?")}</b><span style="direction:ltr">${esc(x.currency || "")} ${x.total ?? "?"}</span></div>
-      <div class="muted">#${esc(x.invoice_number || "?")} · ${esc(x.invoice_date || "?")} · ${x.line_items.length} بنود · ${esc(x.source_file || "")}</div>
-      ${x.warnings.length ? x.warnings.map((w) => `<div class="warn">⚠ <bdi dir="ltr">${esc(w)}</bdi></div>`).join("") : `<div class="okline">✓ الحسابات متطابقة</div>`}
-    </div>`).join("") : `<div class="empty">لم تُرفع فواتير بعد — جرّب الملفات في مجلد samples</div>`;
+  const flagged = inv.filter((x) => x.warnings.length).length;
+  $("#invoices-sum").textContent = `${flagged} FLAGGED / ${inv.length}`;
+  $("#invoices").innerHTML = inv.length ? inv.map((x) => `<tr>
+      <td class="id" dir="ltr">${esc(x.invoice_number || "?")}</td>
+      <td><div class="subj" dir="auto">${esc(x.vendor || "?")}</div>
+        <div class="foot">${esc(x.invoice_date || "?")} · ${x.line_items.length} LINES · ${esc(x.source_file || "")}</div>
+        ${x.warnings.length ? x.warnings.map((w) => `<span class="flag">تنبيه: <bdi dir="ltr">${esc(w)}</bdi></span>`).join("") : `<span class="okline">الحسابات متطابقة</span>`}</td>
+      <td class="end id" dir="ltr">${x.total == null ? "?" : num(x.total, 2)} ${esc(x.currency || "")}</td></tr>`).join("")
+    : `<tr><td colspan="3" class="empty">لم تُرفع فواتير بعد. جرّب الملفات في مجلد samples.</td></tr>`;
 }
 
 async function upload(file) {
-  const drop = $("#drop");
-  drop.querySelector("strong").textContent = "جاري الاستخراج والتحقق…";
+  const title = $("#drop .drop-title");
+  title.textContent = "جارٍ الاستخراج والتحقق…";
   const fd = new FormData(); fd.append("file", file);
   try {
     const res = await fetch("/api/documents", { method: "POST", body: fd });
     if (!res.ok) throw new Error((await res.json()).detail);
   } catch (e) { alert(e.message); }
-  drop.querySelector("strong").textContent = "ارفع فاتورة مورد";
+  title.textContent = "ارفع فاتورة مورد";
+  $("#file").value = "";
   loadInvoices(); loadKpis();
 }
 
@@ -195,22 +279,22 @@ async function genReport() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail);
     $("#report").innerHTML = md(data.markdown);
-  } catch (e) { $("#report").innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
-  btn.disabled = false; btn.textContent = "إنشاء تقرير تنفيذي بالذكاء الاصطناعي";
+    $("#report-edition").textContent = "EDITION · " + localStamp();
+  } catch (e) { $("#report").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  btn.disabled = false; btn.textContent = "أعد كتابة الموجز";
 }
 
 // ------------------------------------------------------------ wiring
-document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => {
-  document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
-  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("hidden", t.id !== "tab-" + b.dataset.tab));
+document.querySelectorAll(".tab-btn").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll(".tab-btn").forEach((x) => { const on = x === b; x.classList.toggle("active", on); x.setAttribute("aria-selected", on); });
+  document.querySelectorAll(".panel").forEach((p) => { p.hidden = p.id !== "panel-" + b.dataset.tab; });
 }));
 $("#chat-form").addEventListener("submit", (e) => { e.preventDefault(); const v = $("#input").value; $("#input").value = ""; send(v); });
-$("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#chat-form").requestSubmit(); } });
-$("#suggest").innerHTML = SUGGESTIONS.map((s) => `<button type="button">${esc(s)}</button>`).join("");
-$("#suggest").addEventListener("click", (e) => { if (e.target.tagName === "BUTTON") send(e.target.textContent); });
+$("#suggest").insertAdjacentHTML("beforeend", SUGGESTIONS.map(([label, q]) => `<button type="button" class="chip" title="${esc(q)}" data-q="${esc(q)}">${esc(label)}</button>`).join(""));
+$("#suggest").addEventListener("click", (e) => { const q = e.target.closest(".chip")?.dataset.q; if (q && !$("#send").disabled) send(q); });
 $("#tickets").addEventListener("click", async (e) => {
   const id = e.target.dataset.resolve;
-  if (id) { await fetch(`/api/tickets/${id}/resolve`, { method: "POST" }); loadTickets(); loadKpis(); }
+  if (id) { e.target.disabled = true; await fetch(`/api/tickets/${id}/resolve`, { method: "POST" }); loadTickets(); loadKpis(); }
 });
 $("#file").addEventListener("change", (e) => e.target.files[0] && upload(e.target.files[0]));
 const drop = $("#drop");
@@ -219,4 +303,5 @@ const drop = $("#drop");
 drop.addEventListener("drop", (e) => e.dataTransfer.files[0] && upload(e.dataTransfer.files[0]));
 $("#gen-report").addEventListener("click", genReport);
 
+setDate(); setInterval(setDate, 30000);
 loadStatus(); loadKpis(); loadTickets(); loadInvoices();

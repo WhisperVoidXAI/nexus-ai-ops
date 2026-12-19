@@ -3,74 +3,161 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nexus AI Ops — منصة وكلاء الذكاء الاصطناعي</title>
-<link rel="stylesheet" href="/static/style.css">
+<title>Nexus AI Ops — غرفة العمليات</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css?v=5">
 </head>
 <body>
-<header class="top">
-  <div class="brand">
-    <div class="logo">N</div>
-    <div>
-      <h1>Nexus AI Ops</h1>
-      <p>منصة وكلاء ذكاء اصطناعي لإدارة عمليات الشركة — Nova Electronics</p>
-    </div>
-  </div>
-  <div id="status" class="status">...</div>
-</header>
+<div class="sheet">
 
-<section class="kpis" id="kpis"></section>
+  <header class="masthead">
+    <div class="brand">
+      <h1>نيكسوس للعمليات</h1>
+      <span class="mono sub" dir="ltr">NEXUS AI OPS // NOVA ELECTRONICS</span>
+    </div>
+    <div class="mast-meta">
+      <div class="pill" id="status">
+        <span class="live" aria-hidden="true"></span>
+        <span id="status-text">جارٍ الاتصال…</span>
+        <span class="sep">|</span>
+        <span class="mono muted" id="status-latency" dir="ltr">—</span>
+      </div>
+      <div class="dateline">
+        <span id="date-ar"></span>
+        <span class="mono muted" id="date-iso" dir="ltr"></span>
+      </div>
+    </div>
+  </header>
 
-<main class="grid">
-  <section class="panel chat">
-    <div class="panel-head">
-      <h2>غرفة الوكلاء</h2>
-      <span class="muted">الموجّه يختار الوكيل المناسب، وترى كل خطوة يقوم بها مباشرة</span>
-    </div>
-    <div class="agents-legend">
-      <span class="chip support">وكيل خدمة العملاء</span>
-      <span class="chip analyst">وكيل تحليل البيانات</span>
-      <span class="chip operations">وكيل العمليات</span>
-    </div>
-    <div id="messages" class="messages"></div>
-    <div class="suggest" id="suggest"></div>
-    <form id="chat-form" class="composer">
-      <textarea id="input" rows="2" placeholder="اكتب سؤالاً… مثال: طلبي رقم 386 متأخر، ماذا أفعل؟"></textarea>
-      <button type="submit" id="send">إرسال</button>
-    </form>
-  </section>
+  <section class="ticker" id="kpis" aria-label="مؤشرات الأداء"></section>
 
-  <section class="panel side">
-    <nav class="tabs">
-      <button data-tab="analytics" class="active">التحليلات</button>
-      <button data-tab="tickets">التذاكر</button>
-      <button data-tab="invoices">الفواتير</button>
-      <button data-tab="report">التقرير التنفيذي</button>
-    </nav>
-    <div class="tab" id="tab-analytics">
-      <h3>الإيرادات اليومية (30 يوماً)</h3>
-      <div id="chart-revenue" class="chart"></div>
-      <h3>الإيرادات حسب الفئة</h3>
-      <div id="chart-cats"></div>
-      <h3>الأكثر مبيعاً</h3>
-      <div id="top-products"></div>
-      <h3>مخزون منخفض</h3>
-      <div id="low-stock"></div>
-    </div>
-    <div class="tab hidden" id="tab-tickets"><div id="tickets"></div></div>
-    <div class="tab hidden" id="tab-invoices">
-      <label class="drop" id="drop">
-        <input type="file" id="file" accept=".pdf,.txt,.md,.csv" hidden>
-        <strong>ارفع فاتورة مورد</strong>
-        <span>PDF أو نص — يستخرج الوكيل البيانات ويتحقق من صحة الحسابات</span>
-      </label>
-      <div id="invoices"></div>
-    </div>
-    <div class="tab hidden" id="tab-report">
-      <button id="gen-report" class="primary">إنشاء تقرير تنفيذي بالذكاء الاصطناعي</button>
-      <div id="report" class="report"></div>
-    </div>
-  </section>
-</main>
-<script src="/static/app.js"></script>
+  <main class="workspace">
+    <section class="room" aria-label="غرفة الوكلاء">
+      <div class="room-head">
+        <div class="title-row">
+          <h2>غرفة الوكلاء</h2>
+          <span class="mono muted" dir="ltr">LIVE TRACE</span>
+        </div>
+        <div class="legend">
+          <span><i class="sq support"></i>خدمة العملاء</span>
+          <span><i class="sq analyst"></i>تحليل البيانات</span>
+          <span><i class="sq operations"></i>العمليات</span>
+          <span><i class="sq report"></i>التقارير</span>
+        </div>
+      </div>
+
+      <div class="stream" id="stream">
+        <div class="intro" id="intro">
+          <p class="kicker mono" dir="ltr">HOW IT WORKS</p>
+          <p class="lede">اكتب سؤالاً أو أمراً تشغيلياً. يقرأ <b>الموجّه</b> الطلب ويختار الوكيل المختص، ثم ترى كل خطوة مباشرة: الأدوات التي استدعاها، والنتائج التي رجعت، وتدخّل <b>حارس الجودة</b> عند الحاجة.</p>
+          <ol class="intro-steps">
+            <li><span class="mono">01</span> الموجّه يحدد الوكيل</li>
+            <li><span class="mono">02</span> الوكيل يستدعي الأدوات على بيانات حقيقية</li>
+            <li><span class="mono">03</span> الحارس يتحقق قبل تسليم الإجابة</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="composer-wrap">
+        <div class="chips" id="suggest"><span class="chips-label">أسئلة مقترحة:</span></div>
+        <form id="chat-form" class="composer">
+          <label for="input" class="sr-only">سؤال أو أمر للوكلاء</label>
+          <input id="input" type="text" autocomplete="off" placeholder="وجّه سؤالاً أو أمراً تشغيلياً لغرفة الوكلاء…">
+          <button type="submit" id="send" class="btn-ink">إرسال للوكيل</button>
+        </form>
+      </div>
+    </section>
+
+    <aside class="desk" aria-label="لوحة البيانات">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab-btn active" data-tab="analytics" aria-selected="true">التحليلات</button>
+        <button role="tab" class="tab-btn" data-tab="tickets" aria-selected="false">التذاكر <span class="mono count" id="count-tickets" dir="ltr"></span></button>
+        <button role="tab" class="tab-btn" data-tab="invoices" aria-selected="false">الفواتير <span class="mono count" id="count-invoices" dir="ltr"></span></button>
+        <button role="tab" class="tab-btn" data-tab="report" aria-selected="false">التقرير التنفيذي</button>
+      </div>
+
+      <div class="panel" id="panel-analytics" role="tabpanel">
+        <div class="block">
+          <div class="block-head">
+            <div>
+              <h3>منحنى الإيرادات اليومية</h3>
+              <p class="muted small">آخر ٣٠ يوماً · بالدولار الأمريكي</p>
+            </div>
+            <div class="figure" dir="ltr">
+              <span class="mono md" id="rev-last">—</span>
+              <span class="mono xs accent">LAST DAY</span>
+            </div>
+          </div>
+          <div id="chart-revenue" class="chart"></div>
+        </div>
+
+        <div class="block">
+          <div class="block-head">
+            <h3>توزيع الإيرادات حسب الفئة</h3>
+            <span class="mono xs muted" dir="ltr">SHARE %</span>
+          </div>
+          <div id="chart-cats" class="bars"></div>
+        </div>
+
+        <div class="block">
+          <div class="block-head">
+            <h3>أعلى المنتجات مبيعاً</h3>
+            <span class="mono xs muted" dir="ltr">TOP 5</span>
+          </div>
+          <ul id="top-products" class="ranks"></ul>
+        </div>
+
+        <div class="block last">
+          <div class="block-head">
+            <h3>مخزون منخفض</h3>
+            <span class="mono xs muted" dir="ltr">STOCK &lt; 10</span>
+          </div>
+          <ul id="low-stock" class="stock"></ul>
+        </div>
+      </div>
+
+      <div class="panel" id="panel-tickets" role="tabpanel" hidden>
+        <div class="block-head ruled">
+          <h3>سجل التذاكر المفتوحة</h3>
+          <span class="mono xs accent" id="tickets-sum" dir="ltr"></span>
+        </div>
+        <table class="ledger">
+          <thead><tr><th>التذكرة</th><th>التفاصيل</th><th class="end">الحالة</th></tr></thead>
+          <tbody id="tickets"></tbody>
+        </table>
+      </div>
+
+      <div class="panel" id="panel-invoices" role="tabpanel" hidden>
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept=".pdf,.txt,.md,.csv" hidden>
+          <span class="drop-title">ارفع فاتورة مورد</span>
+          <span class="muted small">PDF أو نص. يستخرج الوكيل البنود ويتحقق من الحسابات والتكرار.</span>
+        </label>
+        <div class="block-head ruled">
+          <h3>فواتير الموردين</h3>
+          <span class="mono xs accent" id="invoices-sum" dir="ltr"></span>
+        </div>
+        <table class="ledger">
+          <thead><tr><th>الفاتورة</th><th>المورد والتحقق</th><th class="end">المبلغ</th></tr></thead>
+          <tbody id="invoices"></tbody>
+        </table>
+      </div>
+
+      <div class="panel" id="panel-report" role="tabpanel" hidden>
+        <div class="block-head ruled">
+          <div class="title-row"><i class="sq report"></i><h3>الموجز التنفيذي</h3></div>
+          <span class="mono xs muted" id="report-edition" dir="ltr"></span>
+        </div>
+        <button id="gen-report" class="btn-ink wide">اكتب الموجز التنفيذي الآن</button>
+        <div id="report" class="prose">
+          <p class="muted">يقرأ وكيل التقارير المؤشرات الحالية والتذاكر والفواتير، ثم يكتب موجزاً بأولويات التدخل.</p>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+<script src="/static/app.js?v=5"></script>
 </body>
 </html>

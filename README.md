@@ -5,6 +5,12 @@ grounded in company documents, business analytics in plain language, invoice ext
 validation, and AI-written executive reports. Every agent step (routing, tool calls, results) is streamed
 live to an Arabic RTL dashboard.
 
+The interface is an editorial "control room" designed in Google Stitch: warm paper background, ink hairlines,
+one vermilion accent for live and urgent states, IBM Plex Sans Arabic with IBM Plex Mono for every figure,
+and a vertical timeline that shows each agent's steps as they happen. Plain CSS and vanilla JS, no build step.
+
+![Nexus AI Ops control room](docs/screenshot.jpg)
+
 منصة وكلاء ذكاء اصطناعي متعددين تدير عمليات شركة: خدمة عملاء من مستندات الشركة، وتحليل بيانات بالأسئلة العادية،
 واستخراج بيانات فواتير الموردين مع التحقق من الحسابات، وتقارير تنفيذية يكتبها الذكاء الاصطناعي، مع عرض مباشر لكل خطوة يقوم بها كل وكيل.
 
