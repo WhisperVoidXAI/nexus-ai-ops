@@ -270,3 +270,19 @@ def test_customer_orders_include_items(ctx):
         email = conn.execute("SELECT c.email FROM customers c JOIN orders o ON o.customer_id=c.id LIMIT 1").fetchone()[0]
     ok, res = call_tool(ctx, "list_customer_orders", {"email": email})
     assert ok and res["orders"] and all(o["items"] for o in res["orders"])
+
+
+def test_ticket_requires_policy_lookup_first(settings):
+    replies = [
+        LLMReply(content='{"agent": "support", "reason": "wrong item"}'),
+        LLMReply(tool_calls=[ToolCall("c1", "create_ticket", {"subject": "Wrong item", "body": "x", "priority": "medium"})]),
+        LLMReply(tool_calls=[ToolCall("c2", "search_knowledge", {"query": "wrong item"})]),
+        LLMReply(tool_calls=[ToolCall("c3", "create_ticket", {"subject": "Wrong item", "body": "x", "priority": "urgent"})]),
+        LLMReply(content="Ticket opened."),
+    ]
+    client, _ = _client(settings, replies)
+    results = [e for e in _events(client.post("/api/chat", json={"message": "wrong item"})) if e["type"] == "tool_result"]
+    assert [r["ok"] for r in results] == [False, True, True]
+    assert "search_knowledge" in results[0]["preview"]
+    tickets = client.get("/api/tickets").json()
+    assert tickets[0]["priority"] == "urgent" and not any(t["priority"] == "medium" and t["subject"] == "Wrong item" for t in tickets)

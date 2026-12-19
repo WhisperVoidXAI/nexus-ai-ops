@@ -35,6 +35,8 @@ def build_agents(db_path) -> dict[str, AgentSpec]:
             "For delivery questions, compare the order date with today's date and the shipping policy, and say "
             "clearly whether the order is late; a late order needs a high priority ticket. "
             "Ticket ids exist only after you call create_ticket: never claim a ticket you did not create. "
+            "Before create_ticket, call search_knowledge for the case so the priority follows the policy "
+            "(for example a wrong or damaged item is always urgent). "
             "When the customer needs action from a human (refund delay, wrong or damaged item, warranty claim, "
             "complaint), open a ticket with the priority the policy requires and give the customer the ticket id. "
             + LANG_RULE,
@@ -182,6 +184,7 @@ class Orchestrator:
         messages: list[dict[str, Any]] = [{"role": "system", "content": system}, *history,
                                           {"role": "user", "content": message}]
         tickets_created: set[int] = set()
+        policy_checked = False
         guard_used = False
         for _ in range(self.max_steps):
             reply = self.llm.chat(messages, schemas)
@@ -204,7 +207,13 @@ class Orchestrator:
                 yield emit({"type": "tool_call", "agent": spec.name, "tool": tc.name, "args": tc.arguments})
                 if tc.name not in spec.tools:
                     ok, result = False, f"Tool {tc.name} is not available to this agent"
+                elif tc.name == "create_ticket" and "search_knowledge" in spec.tools and not policy_checked:
+                    # Priority must come from the policy, not the model's guess.
+                    ok, result = False, ("Check the policy first: call search_knowledge for this case, then "
+                                         "create the ticket with the priority the policy requires.")
                 else:
+                    if tc.name == "search_knowledge":
+                        policy_checked = True
                     ok, result = call_tool(ctx, tc.name, tc.arguments)
                     if ok and tc.name == "create_ticket":
                         tickets_created.add(int(result["ticket_id"]))
