@@ -1,0 +1,16 @@
+TECH SUPPLY TRADING CO.
+Amman, Jordan  |  VAT No. 10293847
+
+TAX INVOICE
+Invoice No: TS-2026-0412
+Invoice Date: 02/12/2026
+Bill To: Nova Electronics
+
+Description                         Qty   Unit Price    Amount
+Pulse Buds Pro (wholesale)           50       120.00   6,000.00
+65W USB-C Charger                   200        18.50   3,700.00
+Power Bank 20000                    100        26.00   2,600.00
+
+Subtotal                                              12,300.00
+VAT 16%                                                1,968.00
+TOTAL (JOD)                                           14,268.00

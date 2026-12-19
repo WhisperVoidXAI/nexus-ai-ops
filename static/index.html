@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexus AI Ops — منصة وكلاء الذكاء الاصطناعي</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo">N</div>
+    <div>
+      <h1>Nexus AI Ops</h1>
+      <p>منصة وكلاء ذكاء اصطناعي لإدارة عمليات الشركة — Nova Electronics</p>
+    </div>
+  </div>
+  <div id="status" class="status">...</div>
+</header>
+
+<section class="kpis" id="kpis"></section>
+
+<main class="grid">
+  <section class="panel chat">
+    <div class="panel-head">
+      <h2>غرفة الوكلاء</h2>
+      <span class="muted">الموجّه يختار الوكيل المناسب، وترى كل خطوة يقوم بها مباشرة</span>
+    </div>
+    <div class="agents-legend">
+      <span class="chip support">وكيل خدمة العملاء</span>
+      <span class="chip analyst">وكيل تحليل البيانات</span>
+      <span class="chip operations">وكيل العمليات</span>
+    </div>
+    <div id="messages" class="messages"></div>
+    <div class="suggest" id="suggest"></div>
+    <form id="chat-form" class="composer">
+      <textarea id="input" rows="2" placeholder="اكتب سؤالاً… مثال: طلبي رقم 386 متأخر، ماذا أفعل؟"></textarea>
+      <button type="submit" id="send">إرسال</button>
+    </form>
+  </section>
+
+  <section class="panel side">
+    <nav class="tabs">
+      <button data-tab="analytics" class="active">التحليلات</button>
+      <button data-tab="tickets">التذاكر</button>
+      <button data-tab="invoices">الفواتير</button>
+      <button data-tab="report">التقرير التنفيذي</button>
+    </nav>
+    <div class="tab" id="tab-analytics">
+      <h3>الإيرادات اليومية (30 يوماً)</h3>
+      <div id="chart-revenue" class="chart"></div>
+      <h3>الإيرادات حسب الفئة</h3>
+      <div id="chart-cats"></div>
+      <h3>الأكثر مبيعاً</h3>
+      <div id="top-products"></div>
+      <h3>مخزون منخفض</h3>
+      <div id="low-stock"></div>
+    </div>
+    <div class="tab hidden" id="tab-tickets"><div id="tickets"></div></div>
+    <div class="tab hidden" id="tab-invoices">
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept=".pdf,.txt,.md,.csv" hidden>
+        <strong>ارفع فاتورة مورد</strong>
+        <span>PDF أو نص — يستخرج الوكيل البيانات ويتحقق من صحة الحسابات</span>
+      </label>
+      <div id="invoices"></div>
+    </div>
+    <div class="tab hidden" id="tab-report">
+      <button id="gen-report" class="primary">إنشاء تقرير تنفيذي بالذكاء الاصطناعي</button>
+      <div id="report" class="report"></div>
+    </div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>
